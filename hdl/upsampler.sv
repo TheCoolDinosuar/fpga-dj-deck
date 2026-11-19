@@ -20,27 +20,36 @@ module upsampler (
     if (rst) begin
       counter <= 0;
       data_read_backward <= 0;
+      data_valid_out <= 0;
       pcm_out <= 0;
     end else begin
-      data_read_backward <= 0;
-      data_valid_out <= 0;
-      if (data_read_forward) begin
-        if (counter == total - 1) begin
-          if (data_valid_in) begin
-            pcm_out <= pcm_data;
+      if (counter == total - 1) begin
+        if (data_valid_in) begin
+          pcm_out <= pcm_data;
+          data_valid_out <= 1;
+          if (data_read_forward) begin
             counter <= 0;
             data_read_backward <= 1;
-            data_valid_out <= 1;
+          end else begin
+            data_read_backward <= 0;       
           end
         end else begin
-          counter <= counter + 1;
-          data_valid_out <= 1;
-          pcm_out <= 0;
+          data_valid_out <= 0;
+          data_read_backward <= 0;
         end
+      end else begin
+        pcm_out <= 0;
+        data_valid_out <= 1;
+        data_read_backward <= 0;
+        if (data_read_forward) begin
+          counter <= counter + 1;
+        end
+      end
+
     end
   end
 
-  end
+  
   
 
 
