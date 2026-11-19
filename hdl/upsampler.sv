@@ -1,5 +1,4 @@
 `default_nettype none
-`timescale 1ns / 1ps
 module upsampler (
   input wire clk,
   input wire rst,
@@ -10,16 +9,16 @@ module upsampler (
 
   input wire [10:0] total,
 
-  output logic pcm_out [15:0],
+  output logic [15:0] pcm_out,
   output logic data_valid_out,
-  output logic data_read_backward,
+  output logic data_read_backward
 );
   parameter PCM_DATA_SIZE = 16;
-
   logic [10:0] counter = 0;
+
   always_ff @(posedge clk ) begin
     if (rst) begin
-      count <= 0;
+      counter <= 0;
       data_read_backward <= 0;
       pcm_out <= 0;
     end else begin
@@ -35,7 +34,7 @@ module upsampler (
           end
         end else begin
           counter <= counter + 1;
-          data_valid_out <= 1
+          data_valid_out <= 1;
           pcm_out <= 0;
         end
     end
