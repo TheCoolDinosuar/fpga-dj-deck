@@ -29,6 +29,14 @@ module fir #(
   end
 
 
+  typedef enum {
+    WAITING = 0,
+    // TODO: define the rest of the states your receiver needs to operate
+    SENDING = 1
+  } handshake_state;
+
+  handshake_state state;
+
 
   always_ff @(posedge clk ) begin
     if (rst) begin
@@ -37,24 +45,27 @@ module fir #(
       end
       data_valid_out <= 0;
       data_read_backward <= 0;
+      state <= WAITING;
     end else begin
-      data_read_backward <= 0;
-      data_valid_out <= 0;
 
-      if(data_valid_in) begin
-        data_valid_out <= 1;
-      end
-
-      if (data_read_forward) begin
-        data_read_backward <= 1;
+      if(state == WAITING) begin
+        data_read_backward <= 0;
+        if (data_valid_in) begin
+          for (i = 1; i < NUMBER_OF_SAMPLES; i = i+1) begin
+            storedPCMs[i] <= storedPCMs[i-1];
+          end
+          storedPCMs[0] <= pcm_data;
+          data_valid_out <= 1;
+          state <= SENDING;
+        end
+      end else if (state == SENDING) begin
+        if (data_read_forward) begin
+          data_read_backward <= 1;
+          data_valid_out <= 0;
+          state <= WAITING;
+        end
       end
       
-      if (data_read_forward & data_valid_in) begin
-        for (i = 1; i < NUMBER_OF_SAMPLES; i = i+1) begin
-            storedPCMs[i] <= storedPCMs[i-1];
-        end
-        storedPCMs[0] <= pcm_data;
-    end
   end
 
   end

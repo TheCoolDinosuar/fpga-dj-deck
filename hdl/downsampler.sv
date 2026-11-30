@@ -15,6 +15,16 @@ module downsampler (
 );
   parameter PCM_DATA_SIZE = 16;
 
+
+  typedef enum {
+    WAITING = 0,
+    // TODO: define the rest of the states your receiver needs to operate
+    SENDING = 1,
+    CONSUMING = 2
+  } handshake_state;
+
+  handshake_state state;
+
   logic [10:0] counter = 0;
 
   always_ff @(posedge clk ) begin
@@ -23,7 +33,44 @@ module downsampler (
       data_read_backward <= 0;
       data_valid_out <= 0;
       pcm_out <= 0;
+      state <= WAITING;
     end else begin
+      if (state == WAITING) begin
+        if (data_valid_in) begin
+          pcm_out <= pcm_data;
+          data_valid_out <= 1;
+          data_read_backward <= 1;
+          state <= SENDING;
+        end
+      end else if (state == SENDING) begin
+        data_read_backward <= 0;
+        if (data_read_forward) begin
+          data_valid_out <= 0;
+          state <= CONSUMING;
+          data_read_backward <= 1;
+          counter <= 0;
+        end
+      end else if (state == CONSUMING) begin
+        if (data_valid_in) begin
+          if (counter == total - 1) begin
+            state <= WAITING;
+            data_read_backward <= 0;
+          end
+          counter = counter + 1;
+        end
+      end
+
+
+    end
+  end
+  
+
+
+endmodule
+
+`default_nettype wire
+
+/* 
       if (counter == total - 1) begin
         if (data_valid_in) begin
           pcm_out <= pcm_data;
@@ -44,13 +91,4 @@ module downsampler (
         if (data_valid_in) begin
           counter <= counter + 1;
         end
-      end
-
-    end
-  end
-  
-
-
-endmodule
-
-`default_nettype wire
+      end */
