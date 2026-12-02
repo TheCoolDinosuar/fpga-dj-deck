@@ -48,6 +48,7 @@ module iir_echo (
       data_read_backward <= 0;
       data_valid_out <= 0;
       write_enable <= 0;
+      pcm_out <= 0;
     end else begin
       if (state == WAITING) begin
         write_enable <= 0;
