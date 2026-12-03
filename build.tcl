@@ -21,8 +21,16 @@ if {[llength $files] != 0} {
     puts "$outputDir is empty"
 }
 
-# read in all system verilog files:
-set sources_sv [ glob ./hdl/*.sv ]
+# read in all system verilog files recursively
+proc find_sv_files {dir} {
+    set files [glob -nocomplain -directory $dir *.sv]
+    foreach subdir [glob -nocomplain -type d -directory $dir *] {
+        set files [concat $files [find_sv_files $subdir]]
+    }
+    return $files
+}
+
+set sources_sv [find_sv_files ./hdl]
 read_verilog -sv $sources_sv
 
 # read in all (if any) verilog files:
