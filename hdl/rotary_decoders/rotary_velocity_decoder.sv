@@ -1,6 +1,6 @@
 `default_nettype none
-module rotary_velocity_decoder #(
-    parameter NUM_CYCLES = 4096
+module rotary_decoder #(
+    parameter MAX_VAL = 1024
 )(
   input wire clk,
   input wire rst,
@@ -8,45 +8,70 @@ module rotary_velocity_decoder #(
   input wire a,
   input wire b,
 
-  output logic signed [31:0] counter,
+  output logic [31:0] counter,
   output logic [31:0] velocity
 );
-
+    logic [31:0] perCycle;
+    logic [31:0] vels;
     logic prevA;
     logic prevB;
 
-    logic [31:0] counts;
-    logic [31:0] clk2;
+    //logic debouncedA;
+    //logic debouncedB;
 
+    /*debouncer #(
+        .CLK_PERIOD_NS(10),
+        .DEBOUNCE_TIME_US(10)
+    ) debouncingAB (
+        .clk(clk),
+        .rst(rst),
+        .dirty({a,b}),
+        .clean({debouncedA,debouncedB})
+    ); */
+
+    logic syncA;
+    logic syncB;
+
+    logic sync2A;
+    logic sync2B;
 
     always_ff @(posedge clk ) begin
         if (rst) begin
+            perCycle <= 0;
+            velocity <= 0;
             counter <= 0;
-            prevA <= 1;
-            prevB <= 0;
-            counts <= 0;
-            clk2 <= 0;
+            syncA <= a;
+            syncB<= b;
+            sync2A <= a;
+            sync2B <= b;
+            prevA <= sync2A;
+            prevB <= sync2B;
         end else begin
+            perCycle <= perCycle + 1;
+            syncA <= a;
+            syncB <= b;
 
-            prevA <= a;
-            prevB <= b;
+            sync2A <= syncA;
+            sync2B <= syncB;
 
-            if (clk2 == NUM_CYCLES - 1) begin
-                clk2 <= 0;
-                velocity <= counts;
-                counts <= 0;
-            end else begin
-                clk2 <= clk2 + 1;
-            end
+            prevA <= sync2A;
+            prevB <= sync2B;
+            case ({sync2A, sync2B, prevA, prevB})
+                4'b1101, 4'b1011, 4'b0010, 4'b0100: begin
+                    counter <= (counter == 0) ? 0 : counter - 1;
+                    vels <= vels + 1;
+                end         
+                4'b1110, 4'b0111, 4'b0001, 4'b1000: begin 
+                    counter <= (counter == MAX_VAL) ? counter : counter + 1;
+                    vels <= vels + 1;
+                end
+                default: counter <= counter;
+            endcase
 
-            if ((prevA & prevB & a & ~b) | (prevA & ~prevB & ~a & ~b) | (~prevA & ~prevB & ~a & b) | (~prevA & prevB & a & b)) begin
-                counter <= counter - 1;
-                counts <= counts + 1;
-                
-                
-            end else if ((a & b & prevA & ~prevB) | (a & ~b & ~prevA & ~prevB) | (~a & ~b & ~prevA & prevB) | (~a & b & prevA & prevB)) begin
-                counter <= counter + 1;
-                counts <= counts + 1;
+            if (perCycle == MAX_VAL) begin
+                vels <= 0;
+                velocity <= vels;
+                perCycle <= 0;
             end
         end
     end

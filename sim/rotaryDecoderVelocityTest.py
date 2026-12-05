@@ -47,7 +47,7 @@ def is_runner():
     sim = os.getenv("SIM", "icarus")
     proj_path = Path(__file__).resolve().parent.parent
     sys.path.append(str(proj_path / "sim" / "model"))
-    sources = [proj_path / "hdl" / "rotary_velocity_decoder.sv"]
+    sources = [proj_path / "hdl" / "rotary_decoders" / "rotary_velocity_decoder.sv"]
     build_test_args = ["-Wall"]
     parameters = {'NUM_CYCLES' : 30}
     hdl_toplevel = "rotary_velocity_decoder"
