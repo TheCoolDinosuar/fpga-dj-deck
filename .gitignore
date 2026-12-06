@@ -2,3 +2,4 @@ obj/*
 sim_build/*
 _history/*
 __pycache__/
+*.bin

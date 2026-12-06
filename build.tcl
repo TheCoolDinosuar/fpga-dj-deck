@@ -25,6 +25,9 @@ if {[llength $files] != 0} {
 proc find_sv_files {dir} {
     set files [glob -nocomplain -directory $dir *.sv]
     foreach subdir [glob -nocomplain -type d -directory $dir *] {
+        if {[file tail $subdir] eq "top_level_experimental"} {
+            continue
+        }
         set files [concat $files [find_sv_files $subdir]]
     }
     return $files
