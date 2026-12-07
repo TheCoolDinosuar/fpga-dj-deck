@@ -30,12 +30,13 @@ module i2s_controller(
     logic [4:0] ws_counter;
     logic [31:0] data_to_send;
 
+    assign ready = bclk_counter == 0 && ws_counter == 0;
+
     always_ff @(posedge clk) begin
         if (rst) begin
             bclk_counter <= 0;
             ws_counter <= 0;
             data_to_send <= 0;
-            ready <= 1;
         end else begin
             if (bclk_counter == PERIOD - 1)
                 bclk_counter <= 0;
@@ -44,11 +45,9 @@ module i2s_controller(
 
             if (ready) begin
                 data_to_send <= {sample, sample}; // duplicate sample for both L/R channels
-                ready <= 0;
             end else if (bclk_counter == PERIOD - 1) begin
                 if (ws_counter == WS_PERIOD - 1) begin
                     ws_counter <= 0;
-                    ready <= 1;
                 end else
                     ws_counter <= ws_counter + 1;
                 data_to_send <= data_to_send << 1;
@@ -65,7 +64,7 @@ module i2s_controller(
             ws = 0;
         else
             ws = 1;
-        sd = ready ? 0 : data_to_send[31];
+        sd = data_to_send[31];
     end
 
 endmodule // i2s_controller

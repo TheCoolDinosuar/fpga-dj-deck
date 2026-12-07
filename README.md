@@ -30,4 +30,13 @@ Alternatively, you can batch load songs using
 ```sh
 python sw/load_batch.py <disk> <address>
 ```
-which will load all `.pcm` files in `data/` onto `disk` in a contiguous block, starting at `address`. The starting addresses of each individual song are stored in a table at address `0`, and are returned so that the FPGA knows where all the songs on the SD and can load them.
+which will load all `.pcm` files in `data/` onto `disk` in a contiguous block,
+starting at `address`. The starting addresses of each individual song are stored
+in a table at address `0`, and are returned so that the FPGA knows where all the
+songs on the SD and can load them.
+
+## Implementation Details
+
+The read latency of the SD card is around .0005 seconds, much smaller than the
+threshold determined for pre-filling DDR3 buffers to be useful. Therefore, we
+stream audio samples straight from SD to the audio processing pipeline.
