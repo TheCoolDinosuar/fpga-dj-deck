@@ -4,14 +4,14 @@ module bandEqualizer (
   input wire rst,
 
   input wire data_valid_in,
-  input wire [15:0] pcm_data,
+  input wire signed [15:0] pcm_data,
   input wire data_read_forward,
 
   input wire [7:0] lowScale,
   input wire [7:0] midScale,
   input wire [7:0] highScale,
 
-  output logic [15:0] pcm_out,
+  output logic signed [15:0] pcm_out,
   output logic data_valid_out,
   output logic data_read_backward
 );
@@ -96,6 +96,7 @@ module bandEqualizer (
     handshake_state state;
 
     logic stalled_valid_in;
+    logic signed [15:0] stalled_pcm;
 
     logic lowValidOut;
     logic midValidOut;
@@ -105,12 +106,28 @@ module bandEqualizer (
     logic midReadBack;
     logic highReadBack;
 
-    logic [15:0] lowValidPCMOut;
-    logic [15:0] midValidPCMOut;
-    logic [15:0] highValidPCMOut;
+    logic signed [15:0] lowValidPCMOut;
+    logic signed[15:0] midValidPCMOut;
+    logic signed [15:0] highValidPCMOut;
 
     logic dataReady;
     logic [2:0] readCounters;
+
+
+    logic signed [23:0] lowProduct;
+    logic signed [23:0] midProduct;
+    logic signed [23:0] highProduct;
+    logic signed [25:0] total;
+
+
+    always_comb begin
+        lowProduct = $signed({1'b0, lowScale}) * lowValidPCMOut;
+        midProduct = $signed({1'b0, midScale})  * midValidPCMOut;
+        highProduct = $signed({1'b0, highScale})  * highValidPCMOut;
+        total = lowProduct + midProduct + highProduct;
+        
+    end
+
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -119,12 +136,16 @@ module bandEqualizer (
             pcm_out <= 0;
             data_read_backward <= 0;
             readCounters <= 0;
+            stalled_valid_in <=0;
+            stalled_pcm<= 0;
             state <= WAITING;
         end else begin
             if (state == WAITING) begin
+                data_read_backward <= 0;
                 if (data_valid_in) begin
                     data_read_backward <= 1;
                     stalled_valid_in <= 1;
+                    stalled_pcm <= pcm_data;
                     state <= WAITINGPROC;
                 end
             end else if (state == WAITINGPROC) begin
@@ -133,13 +154,15 @@ module bandEqualizer (
                 if (lowValidOut & highValidOut & midValidOut) begin
                     dataReady <= 1;
                     data_valid_out <= 1;
-                    pcm_out <= lowScale*lowValidPCMOut + midScale*midValidPCMOut + highScale * highValidPCMOut;
+                    pcm_out <= total >>> 8;
                     state <= SENDING;
                 end
             end else if (state == SENDING) begin
+                dataReady<=0;
                 if (data_read_forward) begin
                     state <= WAITING;
                     data_valid_out <= 0;
+                    data_read_backward <= 0;
                 end
             end
         end
@@ -153,7 +176,7 @@ module bandEqualizer (
         .clk(clk),
         .rst(rst),
         .data_valid_in(stalled_valid_in),
-        .pcm_data(pcm_data),
+        .pcm_data(stalled_pcm),
         .data_read_forward(dataReady), // TODO
         .factors(lowCoefs),
         .pcm_out(lowValidPCMOut), //TODO
@@ -167,7 +190,7 @@ module bandEqualizer (
         .clk(clk),
         .rst(rst),
         .data_valid_in(stalled_valid_in),
-        .pcm_data(pcm_data),
+        .pcm_data(stalled_pcm),
         .data_read_forward(dataReady), // TODO
         .factors(midCoefs),
         .pcm_out(midValidPCMOut), //TODO
@@ -181,7 +204,7 @@ module bandEqualizer (
         .clk(clk),
         .rst(rst),
         .data_valid_in(stalled_valid_in),
-        .pcm_data(pcm_data),
+        .pcm_data(stalled_pcm),
         .data_read_forward(dataReady), // TODO
         .factors(highCoefs),
         .pcm_out(highValidPCMOut), //TODO

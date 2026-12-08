@@ -6,19 +6,34 @@ import sys
 SERIAL_PORT_NAME = "/dev/cu.usbserial-88740424013C1"
 BAUD_RATE = 115200
 SAMPLE_RATE = 8000
-RECORD_SECONDS = 5
 
 
-def receive_wav(ser):
-    print("Recording audio...")
+def receive_wav(ser, nframes):
+    print("Recording audio...", flush=True)
 
     ypoints = bytearray()
 
-    for i in range(SAMPLE_RATE * RECORD_SECONDS):
-        ypoints.extend(ser.read(1))
+    while len(ypoints) < nframes:
+        data = ser.read(1)
 
-        if (i + 1) % SAMPLE_RATE == 0:
-            print(f"{(i + 1) / SAMPLE_RATE} seconds recorded")
+        if not data:
+            print(
+                f"No data received in the last second. "
+                f"Total: {len(ypoints)}/{nframes}",
+                flush=True
+            )
+            continue
+
+        ypoints.extend(data)
+
+        if len(ypoints) == 1:
+            print(f"First byte received: {data[0]}", flush=True)
+
+        if len(ypoints) % 1000 == 0:
+            print(
+                f"Received {len(ypoints)}/{nframes} bytes",
+                flush=True
+            )
 
     with wave.open("output.wav", "wb") as wf:
         wf.setframerate(SAMPLE_RATE)
@@ -29,21 +44,13 @@ def receive_wav(ser):
     print("Recording saved to output.wav")
 
 
-def send_wav(ser, filename):
-    with wave.open(filename, "rb") as wav_file:
-        assert wav_file.getnchannels() == 1
-        assert wav_file.getsampwidth() == 1
-        assert wav_file.getframerate() == SAMPLE_RATE
+def send_wav(ser, frames):
+    print(f"Sending {len(frames)} bytes...", flush=True)
 
-        nframes = wav_file.getnframes()
-        frames = wav_file.readframes(nframes)
+    written = ser.write(frames)
+    ser.flush()
 
-        print(f"Sending {filename}...")
-
-        for i in range(nframes):
-            ser.write(frames[i:i+1])
-
-        print(f"WAV file sent. {nframes} bytes sent")
+    print(f"WAV file sent. {written} bytes sent", flush=True)
 
 
 if __name__ == "__main__":
@@ -53,17 +60,34 @@ if __name__ == "__main__":
 
     filename = sys.argv[1]
 
-    with serial.Serial(SERIAL_PORT_NAME, BAUD_RATE) as ser:
+    with wave.open(filename, "rb") as wav_file:
+        assert wav_file.getnchannels() == 1
+        assert wav_file.getsampwidth() == 1
+        assert wav_file.getframerate() == SAMPLE_RATE
+
+        nframes = wav_file.getnframes()
+        frames = wav_file.readframes(nframes)
+
+    print(f"Input samples: {nframes}")
+
+    with serial.Serial(
+        SERIAL_PORT_NAME,
+        BAUD_RATE,
+        timeout=1
+    ) as ser:
+
+        ser.reset_input_buffer()
+
         print("Serial port initialized")
 
         read_thread = threading.Thread(
             target=receive_wav,
-            args=(ser,)
+            args=(ser, nframes)
         )
 
         write_thread = threading.Thread(
             target=send_wav,
-            args=(ser, filename)
+            args=(ser, frames)
         )
 
         read_thread.start()

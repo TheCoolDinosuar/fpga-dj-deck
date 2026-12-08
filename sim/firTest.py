@@ -11,7 +11,9 @@ from cocotb_tools.runner import get_runner
 
 test_file = os.path.basename(__file__).replace(".py","")
 
-'''module upsampler (
+'''module fir #(
+    parameter NUMBER_OF_SAMPLES = 63
+) (
   input wire clk,
   input wire rst,
 
@@ -19,11 +21,12 @@ test_file = os.path.basename(__file__).replace(".py","")
   input wire [15:0] pcm_data,
   input wire data_read_forward,
 
-  input wire [10:0] total,
+  input wire signed [15:0] factors [NUMBER_OF_SAMPLES-1:0],
 
-  output logic pcm_out [15:0],
+  output logic [15:0] pcm_out,
   output logic data_valid_out,
-  output logic data_read_backward,
+  output logic data_read_backward
+);
 );'''
 
 
@@ -41,15 +44,16 @@ async def test_b(dut):
     factors = [64, 64, 64, 64]
     for i in range(len(factors)):
         dut.factors[i].value = factors[i]
-    for i in range(30):
-        dut.data_valid_in.value = 1
-        dut.data_read_forward.value = 1
+    dut.pcm_data.value = 0
+
+    
+    dut.data_valid_in.value = 1
+    dut.data_read_forward.value = 1
+    for i in range(1,30):
+        while dut.data_read_backward.value == 0:
+            await ClockCycles(dut.clk,1)
         dut.pcm_data.value = i
         await ClockCycles(dut.clk,1)
-        print([elem.value for elem in dut.storedPCMs])
-        #dut.data_valid_in.value = 0
-        #dut.data_read_forward.value = 1
-        #await ClockCycles(dut.clk,1)
 
 
 
@@ -58,7 +62,7 @@ def is_runner():
     sim = os.getenv("SIM", "icarus")
     proj_path = Path(__file__).resolve().parent.parent
     sys.path.append(str(proj_path / "sim" / "model"))
-    sources = [proj_path / "hdl" / "fir.sv"]
+    sources = [proj_path / "hdl" / "audio" / "fir.sv"]
     build_test_args = ["-Wall"]
     parameters = {'NUMBER_OF_SAMPLES' : 4}
     hdl_toplevel = "fir"

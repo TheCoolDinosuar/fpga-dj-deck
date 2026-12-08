@@ -37,20 +37,30 @@ async def test_b(dut):
     dut.rst.value = 1
     await ClockCycles(dut.clk,1)
     dut.rst.value = 0
-    dut.lowScale.value = 1
-    dut.midScale.value = 1
-    dut.highScale.value = 1
+    dut.lowScale.value = 2**8 - 1
+    dut.midScale.value = 2**8 - 1
+    dut.highScale.value = 2**8 - 1
     
+    dut.data_valid_in.value = 1
+    dut.data_read_forward.value = 1
+    dut.pcm_data.value = 256
 
-    for i in range(30):
-        dut.data_valid_in.value = 1
-        dut.data_read_forward.value = 1
-        dut.pcm_data.value = i
+
+
+    
+    test = [16000] + 100*[0]
+    final = []
+    for i in range(len(test)):
+        dut.pcm_data.value = test[i]
+        while dut.data_read_backward.value == 0:
+            await ClockCycles(dut.clk,1)
+            if dut.data_valid_out.value == 1:
+                final.append(int(dut.pcm_out.value))
         await ClockCycles(dut.clk,1)
-        #dut.data_valid_in.value = 0
-        #dut.data_read_forward.value = 1
-        #await ClockCycles(dut.clk,1)
+        if dut.data_valid_out.value == 1:
+            final.append(int(dut.pcm_out.value))
 
+    print(final)
 
 
 def is_runner():
@@ -58,8 +68,8 @@ def is_runner():
     sim = os.getenv("SIM", "icarus")
     proj_path = Path(__file__).resolve().parent.parent
     sys.path.append(str(proj_path / "sim" / "model"))
-    sources = [proj_path / "hdl" / "bandEqualizer.sv"]
-    sources += [proj_path / "hdl" / "fir.sv"]
+    sources = [proj_path / "hdl" / "audio" / "bandEqualizer.sv"]
+    sources += [proj_path / "hdl" / "audio" / "fir.sv"]
     build_test_args = ["-Wall"]
     parameters = {}
     hdl_toplevel = "bandEqualizer"
