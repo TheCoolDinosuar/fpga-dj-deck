@@ -59,7 +59,12 @@ module fir #(
       end else if (calcState == CALCULATING) begin
         if (calcCounts == NUMBER_OF_SAMPLES) begin
           calcValid <= 1;
-          pcm_out <= runningTotal >>> 15;
+          if ((runningTotal >>> 15) > 32767)
+              pcm_out <= 16'sh7fff;
+          else if ((runningTotal >>> 15) < -32768)
+              pcm_out <= 16'sh8000;
+          else
+              pcm_out <= runningTotal >>> 15;
           calcState <= WAITINGCALC;
         end else begin
           runningTotal <= runningTotal + temp_pcms[0] * temp_factors[0];

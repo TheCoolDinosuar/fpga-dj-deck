@@ -33,14 +33,25 @@ proc find_sv_files {dir} {
     return $files
 }
 
+# read in all system verilog files recursively
+proc find_v_files {dir} {
+    set files [glob -nocomplain -directory $dir *.v]
+    foreach subdir [glob -nocomplain -type d -directory $dir *] {
+        if {[file tail $subdir] eq "top_level_experimental"} {
+            continue
+        }
+        set files [concat $files [find_v_files $subdir]]
+    }
+    return $files
+}
+
 set sources_sv [find_sv_files ./hdl]
 read_verilog -sv $sources_sv
 
 # read in all (if any) verilog files:
-set sources_v [ glob -nocomplain ./hdl/*.v ]
-if {[llength $sources_v] > 0 } {
-    read_verilog $sources_v
-}
+set sources_v [find_v_files ./hdl]
+read_verilog -sv $sources_v
+
 
 # read in constraint files:
 read_xdc [ glob ./xdc/*.xdc ]

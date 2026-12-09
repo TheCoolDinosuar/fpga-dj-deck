@@ -24,7 +24,7 @@ module iir_echo (
 
 
   parameter BRAM_WIDTH = 16;
-  parameter BRAM_DEPTH = 1600; // 200 ms at 44.1 kHz
+  parameter BRAM_DEPTH = 8820; // 200 ms at 44.1 kHz
   parameter ADDR_WIDTH = $clog2(BRAM_DEPTH);
 
   // only using port a for reads: we only use dout

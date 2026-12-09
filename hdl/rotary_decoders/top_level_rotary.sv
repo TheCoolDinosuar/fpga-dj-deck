@@ -1,6 +1,6 @@
 `default_nettype none
 
-module top_level(
+module top_level_rotary(
     input wire              clk_100mhz, //100 MHz onboard clock
     input wire [15:0] sw,
     input wire [3:0] btn,

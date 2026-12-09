@@ -134,7 +134,7 @@ module top_level(
             write_trigger <= 0;
             if (write_trigger)
                 sd_rd_addr <= sd_rd_addr + 1;
-            if (!write_trigger && sd_ready && (sd_rd_addr < 2 || i2s_ready && rd_ptr == 255)) begin
+            if (!write_trigger && sd_ready && (sd_rd_addr < 2 || audio_process_ready && rd_ptr == 255)) begin
                 write_trigger <= 1;
                 block_parity <= ~block_parity;
             end
@@ -181,14 +181,130 @@ module top_level(
 
     logic [7:0] rd_ptr;
     logic i2s_ready;
-    logic should_write;
     always_ff @(posedge clk_100mhz) begin
         if (sys_rst) begin 
             rd_ptr <= 0;
-        end else if (i2s_ready && buffer_loaded && sd_rd_addr >= 2) begin
+        end else if (audio_process_ready && buffer_loaded && sd_rd_addr >= 2) begin
             rd_ptr <= rd_ptr + 1;
         end
     end
+    
+    logic [4:0] speed;
+
+    assign speed = sw[8:4];
+
+
+
+    logic signed [15:0] coef_dout;
+    logic [8:0] speed_dout;
+    logic signed [15:0] coef [62:0];
+    logic [5:0] coefNum;
+    logic [3:0] wait_bram;
+    logic [11:0] coef_addr;
+    
+    assign coef_addr = {speed, coefNum};
+
+    always_ff @(posedge clk_100mhz ) begin
+        if (sys_rst) begin
+            coefNum <= 0;
+            wait_bram <= 0;
+
+        end else begin
+            
+            if (wait_bram == 4) begin
+                wait_bram <= 0;
+                coef[coefNum] <= coef_dout;
+                if (coefNum == 62) begin
+                    coefNum <= 0;
+                end else begin
+                    coefNum <= coefNum + 1;
+                end
+            end else begin
+                wait_bram <= wait_bram + 1;
+            end
+        end
+    end
+
+
+
+    logic signed [15:0] processedAudio;
+    logic audio_process_ready;
+    logic signed [15:0] signed_pcm;
+    assign signed_pcm = $signed(pcm_signal);
+    logic [7:0] highBand;
+    logic [7:0] midBand;
+    logic [7:0] lowBand;
+
+    assign highBand = {sw[14], sw[13], 6'b111_111};
+    assign midBand = {sw[12], sw[11], 6'b111_111};
+    assign lowBand = {sw[10], sw[9], 6'b111_111};
+
+    //Audio Pipeline
+
+    audioPipeline audio_pipeline (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+
+        .data_valid_in(1'b1),
+        .pcm_data(signed_pcm),
+        .data_read_forward(i2s_ready),
+
+        .factors(coef),
+        .speed_up(speed_dout[4:0]),
+        .slow_down(speed_dout[8:5]),
+
+        .highScale(highBand),
+        .midScale(midBand),
+        .lowScale(lowBand),
+
+        .echo(sw[2]),
+
+        .pcm_out(processedAudio),
+        .data_valid_out(),
+        .data_read_backward(audio_process_ready)    
+    );
+
+
+    localparam FIR_SETTINGS_FILE = "coefficients.mem";
+    localparam RESAMPLING_SETTINGS_FILE = "ratios.mem";
+
+
+    xilinx_single_port_ram_read_first
+    #(
+        .RAM_WIDTH(16),
+        .RAM_DEPTH(2048),
+        .RAM_PERFORMANCE("HIGH_PERFORMANCE"),
+        .INIT_FILE(FIR_SETTINGS_FILE)
+    ) coef_register
+    (
+        .addra(coef_addr),     // Address bus, width determined from RAM_DEPTH
+        .dina(16'b0),          // RAM input data, width determined from RAM_WIDTH
+        .clka(clk_100mhz),     // Clock
+        .wea(1'b0),            // Write enable
+        .ena(1'b1),            // RAM Enable, for additional power savings, disable port when not in use
+        .rsta(sys_rst), // Output reset (does not affect memory contents)
+        .regcea(1'b1),         // Output register enable
+        .douta(coef_dout)      // RAM output data, width determined from RAM_WIDTH
+    );
+
+
+    xilinx_single_port_ram_read_first
+    #(
+        .RAM_WIDTH(9),
+        .RAM_DEPTH(32),
+        .RAM_PERFORMANCE("HIGH_PERFORMANCE"),
+        .INIT_FILE(RESAMPLING_SETTINGS_FILE)
+    ) speed_register
+    (
+        .addra(speed),     // Address bus, width determined from RAM_DEPTH
+        .dina(16'b0),          // RAM input data, width determined from RAM_WIDTH
+        .clka(clk_100mhz),     // Clock
+        .wea(1'b0),            // Write enable
+        .ena(1'b1),            // RAM Enable, for additional power savings, disable port when not in use
+        .rsta(sys_rst), // Output reset (does not affect memory contents)
+        .regcea(1'b1),         // Output register enable
+        .douta(speed_dout)      // RAM output data, width determined from RAM_WIDTH
+    );
 
     // We use two buffers here to enable seamless playback between memory blocks
     // of the SD card.
@@ -226,7 +342,7 @@ module top_level(
     i2s_controller i2s_con(
         .clk(clk_100mhz),
         .rst(sys_rst),
-        .sample(pcm_signal),
+        .sample(processedAudio),
         .ready(i2s_ready),
         .bclk(i2s_bclk),
         .ws(i2s_ws),

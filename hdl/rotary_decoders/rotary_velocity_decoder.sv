@@ -1,5 +1,5 @@
 `default_nettype none
-module rotary_decoder #(
+module rotary_decoder_velocity #(
     parameter MAX_VAL = 1024
 )(
   input wire clk,
