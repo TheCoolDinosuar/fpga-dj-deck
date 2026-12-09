@@ -112,6 +112,7 @@ module fir #(
         end
       end else if (state == AWAITCALC) begin
         beginCalc <= 0;
+        data_read_backward <= 0;
         if (calcValid) begin
           data_valid_out <= 1;
           state <= SENDING;

@@ -24,7 +24,7 @@ module iir_echo (
 
 
   parameter BRAM_WIDTH = 16;
-  parameter BRAM_DEPTH = 5; // 200 ms at 44.1 kHz
+  parameter BRAM_DEPTH = 1600; // 200 ms at 44.1 kHz
   parameter ADDR_WIDTH = $clog2(BRAM_DEPTH);
 
   // only using port a for reads: we only use dout
@@ -34,8 +34,8 @@ module iir_echo (
   logic [BRAM_WIDTH-1:0]     dinb;
   logic [ADDR_WIDTH-1:0]     addrb;
 
-  logic [15:0] stored_pcm;
-  logic [15:0] offset_pcm;
+  logic signed [15:0] stored_pcm;
+  logic signed [15:0] offset_pcm;
   logic [2:0] count;
   logic write_enable;
   
@@ -63,21 +63,21 @@ module iir_echo (
         data_read_backward <= 0;
         if (count > 3) begin
           state <= SENDING;
+          data_valid_out <= 1;
+          pcm_out <= stored_pcm + (offset_pcm>>>1);
+          dinb <= stored_pcm + (offset_pcm>>>1);
+          addrb <= (addrb == BRAM_DEPTH - 1) ? 0 : addrb + 1;
+          addra <= (addra == BRAM_DEPTH - 1) ? 0 : addra + 1;
+          write_enable <= 1;
         end else begin
           count <= count + 1;
         end
         
       end else if (state == SENDING) begin
-        data_valid_out <= 1;
+        write_enable <= 0;
         if (data_read_forward) begin
           
-          pcm_out <= stored_pcm + (offset_pcm>>1);
-          dinb <= stored_pcm + (offset_pcm>>1);
-          
-          write_enable <= 1;
-          addrb <= (addrb == BRAM_DEPTH - 1) ? 0 : addrb + 1;
-          addra <= (addra == BRAM_DEPTH - 1) ? 0 : addra + 1;
-          write_enable <= 1;
+          data_valid_out <= 0;
           state <= WAITING;
         end
       end

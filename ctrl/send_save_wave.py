@@ -53,6 +53,8 @@ def send_wav(ser, frames):
     print(f"WAV file sent. {written} bytes sent", flush=True)
 
 
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python3 audio.py <filename>")

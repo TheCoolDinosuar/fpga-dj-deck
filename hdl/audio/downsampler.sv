@@ -46,15 +46,20 @@ module downsampler (
         data_read_backward <= 0;
         if (data_read_forward) begin
           data_valid_out <= 0;
-          state <= CONSUMING;
-          data_read_backward <= 1;
-          counter <= 0;
+          if (total == 1)begin
+            state <= WAITING;
+          end else begin
+            state <= CONSUMING;
+            counter <= 0;
+          end
+          
         end
       end else if (state == CONSUMING) begin
-        if (data_valid_in) begin
-          if (counter == total - 1) begin
+        data_read_backward <= 0;
+        if (data_valid_in & ~ data_read_backward) begin
+          data_read_backward <= 1;
+          if (counter == total - 2) begin
             state <= WAITING;
-            data_read_backward <= 0;
           end
           counter = counter + 1;
         end

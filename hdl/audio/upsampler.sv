@@ -47,12 +47,18 @@ module upsampler (
       end else if (state == SENDING) begin
         data_read_backward <= 0;
         if (data_read_forward) begin
-          state <= SENDING0S; 
-          pcm_out <= 0;
+          if (total == 1) begin
+            state <=WAITING;
+            data_valid_out <= 0;
+          end else begin
+            state <= SENDING0S; 
+            pcm_out <= 0;
+          end
+          
         end
       end else if (state == SENDING0S) begin
         if (data_read_forward) begin
-          if (counter == total-1) begin
+          if (counter == total-2) begin
             state <= WAITING;
             data_valid_out <= 0;
           end
