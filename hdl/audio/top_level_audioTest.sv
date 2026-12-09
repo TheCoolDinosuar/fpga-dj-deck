@@ -295,8 +295,8 @@ module top_level_audioTest
         .data_read_forward( ~trasmiterBusy),
 
         .factors(coef),
-        .speed_up(speed_dout[8:5]),
-        .slow_down(speed_dout[4:0]),
+        .speed_up(speed_dout[4:0]),
+        .slow_down(speed_dout[8:5]),
 
         .pcm_out(processedAudio),
         .data_valid_out(audio_process_valid),

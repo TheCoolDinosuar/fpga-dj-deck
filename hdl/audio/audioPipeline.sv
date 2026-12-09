@@ -6,7 +6,7 @@ module audioPipeline #(
   input wire rst,
 
   input wire data_valid_in,
-  input wire [15:0] pcm_data,
+  input wire signed [15:0] pcm_data,
   input wire data_read_forward,
   
   //Resampling inputs
@@ -22,7 +22,7 @@ module audioPipeline #(
   //Echo inputs
   input wire echo,
 
-  output logic [15:0] pcm_out,
+  output logic signed [15:0] pcm_out,
   output logic data_valid_out,
   output logic data_read_backward
 );

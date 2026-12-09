@@ -7,10 +7,10 @@ module twoTrack #(
   
   //Both Tracks PCM
   input wire data_valid_in1,
-  input wire [15:0] pcm_data1,
+  input wire signed [15:0] pcm_data1,
 
   input wire data_valid_in2,
-  input wire [15:0] pcm_data2,
+  input wire signed [15:0] pcm_data2,
 
 
   input wire data_read_forward, //MIC ready signal
@@ -38,10 +38,10 @@ module twoTrack #(
   input wire echo2,
 
   //Mixing Weights
-  input wire track1Weight,
-  input wire track2Weight,
+  input wire [7:0] track1Weight,
+  input wire [7:0] track2Weight,
 
-  output logic [15:0] pcm_out,
+  output logic signed [15:0] pcm_out,
   output logic data_valid_out,
   output logic data_read_backward1,
   output logic data_read_backward2
@@ -58,17 +58,20 @@ module twoTrack #(
 
     logic track1_read;
     logic track2_read;
-    logic [15:0] track1_out;
-    logic [15:0] track2_out;
+    logic signed [15:0] track1_out;
+    logic signed [15:0] track2_out;
 
     logic track1_valid;
     logic track2_valid;
 
-    logic [15:0] stored_pcm1;
+    logic signed [15:0] stored_pcm1;
     logic track1_stored_valid;
 
-    logic [15:0] stored_pcm2;
+    logic signed [15:0] stored_pcm2;
     logic track2_stored_valid;
+
+    logic signed [24:0] intermediate;
+    assign intermediate = (track1Weight * stored_pcm1 + track2Weight * stored_pcm2) >>> 8;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -104,7 +107,7 @@ module twoTrack #(
                     track2_stored_valid <= 0;
                 end
             end else if (state == MIXING) begin
-                pcm_out <= track1Weight * stored_pcm1 + track2Weight * stored_pcm2;
+                pcm_out <= intermediate;
                 data_valid_out <= 1;
                 state <= SENDING;
             end else if (state == SENDING) begin
