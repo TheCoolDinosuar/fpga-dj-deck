@@ -40,18 +40,14 @@ module top_level(
 
     // Debugging peripherals
 
-    assign rgb0 = 0;
-    assign rgb1 = 0;
- 
     //have btnd control system reset
     logic sys_rst;
     assign sys_rst = btn[0];
 
+    assign rgb0 = 0;
+    assign rgb1 = 0;
     assign led[0] = !sd_cd_in; // sd_cd_in is active low
     assign led[14:9] = sd_rd_addr[5:0];
-    assign pmodb[3:0] = sd_dout;
-    assign pmodb [4] = sd_valid;
-    assign pmodb[5] = sd_read_trigger;
 
     logic [6:0] ss_c;
     assign ss0_c = ss_c;
@@ -60,19 +56,18 @@ module top_level(
     seven_segment_controller mssc(
       .clk(clk_100mhz),
       .rst(sys_rst),
-      .val({16'h0000, song1_pcm}),
+      .val({16'h0000, song2_pcm}),
       .cat(ss_c),
       .an({ss0_an, ss1_an})
       );
 
     // SD Controller
 
+    logic [7:0] sd_dout;
     logic sd_valid;
     logic sd_ready;
     logic sd_read_trigger;
-    logic [7:0] sd_dout;
     logic [31:0] sd_rd_addr;
-    logic [15:0] song1_pcm;
 
     sd_controller sd_con(
         .clk(clk_100mhz),
@@ -213,25 +208,75 @@ module top_level(
     // pcm_buf2, and the I2S controller will alternate between them as well. 
 
     pcm_buffer pcm_buf1(
+    logic [15:0] song1_pcm;
+    logic [31:0] sd_rd_addr1;
+    logic sd_req1;
+    logic sd_grant1;
+    logic [7:0] sd_dout1;
+    logic sd_valid1;
+    logic [15:0] song2_pcm;
+    logic [31:0] sd_rd_addr2;
+    logic sd_req2;
+    logic sd_grant2;
+    logic [7:0] sd_dout2;
+    logic sd_valid2;
+
+    sd_arbiter arbiter(
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .song1_rd_addr(sd_rd_addr1),
+        .song2_rd_addr(sd_rd_addr2),
+        .song_addr(sd_rd_addr),
+        .trigger(sd_read_trigger),
+        .ready(sd_ready),
+        .din(sd_dout),
+        .valid(sd_valid),
+        .sd_request1(sd_req1),
+        .sd_request2(sd_req2),
+        .sd_grant1(sd_grant1),
+        .sd_grant2(sd_grant2),
+        .dout1(sd_dout1),
+        .dout2(sd_dout2),
+        .valid1(sd_valid1),
+        .valid2(sd_valid2)
+    );
+
+    song_controller song1_controller(
         .clk(clk_100mhz),
         .rst(sys_rst),
 
         .song_start_addr(32'd0),
         .song_end_addr(32'd33524),
         .audio_processing_ready(i2s_ready),
-        .sd_ready(sd_ready),
-        .sd_valid(sd_valid),
-        .sd_dout(sd_dout),
-        .sd_rd_addr(sd_rd_addr),
-        .start_read(sd_read_trigger),
+        .sd_request(sd_req1),
+        .sd_grant(sd_grant1),
+        .sd_valid(sd_valid1),
+        .sd_dout(sd_dout1),
+        .sd_rd_addr(sd_rd_addr1),
 
         .pcm_out(song1_pcm)
+    );
+
+    song_controller song2_controller(
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+
+        .song_start_addr(32'd33524),
+        .song_end_addr(32'd60901),
+        .audio_processing_ready(i2s_ready),
+        .sd_request(sd_req2),
+        .sd_grant(sd_grant2),
+        .sd_valid(sd_valid2),
+        .sd_dout(sd_dout2),
+        .sd_rd_addr(sd_rd_addr2),
+
+        .pcm_out(song2_pcm)
     );
 
     // switch between square_wave and song1
     logic [15:0] pcm_signal;
     logic [15:0] square_wave;
-    assign pcm_signal = sw[15] ? $signed(square_wave) >>> 4 : song1_pcm;
+    assign pcm_signal = sw[15] ? $signed(square_wave) >>> 4 : ($signed(song1_pcm) >>> 1) + ($signed(song2_pcm) >>> 1);
 
     // I2S Controller
 

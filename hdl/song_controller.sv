@@ -7,11 +7,11 @@ module song_controller (
     input wire [31:0] song_start_addr, // starting address of the current song
     input wire [31:0] song_end_addr, // ending address (exclusive)
     input wire audio_processing_ready, // ready signal of a downstream module
-    input wire sd_ready,
+    output logic sd_request, // request to read another block, stays high until sd_grant is asserted
+    input wire sd_grant,
     input wire sd_valid,
     input wire [7:0] sd_dout,
     output logic [31:0] sd_rd_addr, // address to read from the SD card
-    output logic start_read, // trigger to start reading
 
     output logic [15:0] pcm_out
 );
@@ -21,15 +21,18 @@ module song_controller (
     always_ff @(posedge clk) begin
         if (rst) begin
             addr_offset <= 0;
-            start_read <= 0;
             block_parity <= 0;
+            sd_request <= 0;
         end else begin
-            start_read <= 0;
-            if (start_read)
-                addr_offset <= addr_offset + 1;
-            if (!start_read && sd_ready && (addr_offset < 2 || audio_processing_ready && rd_ptr == 255) && sd_rd_addr < song_end_addr) begin
-                start_read <= 1;
+            if (sd_grant) begin
+                sd_request <= 0;
                 block_parity <= ~block_parity;
+                addr_offset <= addr_offset + 1;
+            end else if (!sd_request && sd_rd_addr < song_end_addr &&
+                        ((addr_offset == 0) ||
+                        (addr_offset == 1 && first_buffer_loaded) ||
+                        (addr_offset >= 2 && audio_processing_ready && rd_ptr == 255))) begin
+                sd_request <= 1;
             end
         end
     end
@@ -101,6 +104,6 @@ module song_controller (
         else
             pcm_out = 0;
     end
-endmodule
+endmodule // song_controller
 
 `default_nettype wire

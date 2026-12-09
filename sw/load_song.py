@@ -21,9 +21,9 @@ def load_song(song_file, disk, address):
     data = open(file_name, "rb").read()
 
     # Unmount the disk, write the song data to it, and then eject it.
-    sp.run(f"diskutil unmountDisk {disk}", shell=True)
+    sp.run(f"sudo diskutil unmountDisk {disk}", shell=True)
     sp.run(f"sudo dd if={file_name} of={disk} bs=512 seek={address} conv=notrunc", shell=True)
-    sp.run(f"diskutil eject {disk}", shell=True)
+    sp.run(f"sudo diskutil eject {disk}", shell=True)
     print(f"Song loaded to {disk} at address {address}. Song ends at address {address + len(data) // 512}.")
     if needs_padding:
         sp.run(f"rm {new_file_name}", shell=True)

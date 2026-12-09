@@ -28,9 +28,9 @@ sw/load_song.py song.pcm /dev/disk6 0` to write `song.pcm` to address `0`.
 
 Alternatively, you can batch load songs using
 ```sh
-python sw/load_batch.py <disk> <address>
+python sw/load_batch.py <song_folder> <disk> <address>
 ```
-which will load all `.pcm` files in `data/` onto `disk` in a contiguous block,
+which will load all `.pcm` files in `song_folder` onto `disk` in a contiguous block,
 starting at `address`. The starting addresses of each individual song are stored
 in a table at address `0`, and are returned so that the FPGA knows where all the
 songs on the SD and can load them.
