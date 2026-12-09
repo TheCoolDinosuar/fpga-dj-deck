@@ -38,6 +38,8 @@ module top_level(
     output logic [5:0] pmodb
     );
 
+    // Debugging peripherals
+
     assign rgb0 = 0;
     assign rgb1 = 0;
  
@@ -45,43 +47,32 @@ module top_level(
     logic sys_rst;
     assign sys_rst = btn[0];
 
-    logic initialized;
     assign led[0] = !sd_cd_in; // sd_cd_in is active low
-    logic [15:0] pcm_signal;
-    logic [15:0] square_wave;
-    logic [15:0] sd_signal;
-
-    logic in_powerup;
-    logic in_cmd0;
-    logic in_cmd8;
-    logic in_cmd55;
-    logic in_acmd41;
-    logic in_ready;
-    logic in_reading;
-    logic in_receiving;
-    logic [31:0] read_latency;
-    assign led[1] = in_powerup;
-    assign led[2] = in_cmd0;
-    assign led[3] = in_cmd8;
-    assign led[4] = in_cmd55;
-    assign led[5] = in_acmd41;
-    assign led[6] = in_ready;
-    assign led[7] = in_reading;
-    assign led[8] = in_receiving;
     assign led[14:9] = sd_rd_addr[5:0];
-    assign led[15] = buffer_loaded;
-    assign pmodb[3:0] = sd_byte_out;
-    assign pmodb [4] = sd_data_valid;
-    assign pmodb[5] = write_trigger;
-    logic [39:0] cmd8_response;
+    assign pmodb[3:0] = sd_dout;
+    assign pmodb [4] = sd_valid;
+    assign pmodb[5] = sd_read_trigger;
 
-    logic sd_data_valid;
-    logic sd_ready;
-    logic write_trigger;
-    logic [7:0] sd_byte_out;
-    logic [9:0] sd_byte_counter;
+    logic [6:0] ss_c;
+    assign ss0_c = ss_c;
+    assign ss1_c = ss_c;
+
+    seven_segment_controller mssc(
+      .clk(clk_100mhz),
+      .rst(sys_rst),
+      .val({16'h0000, song1_pcm}),
+      .cat(ss_c),
+      .an({ss0_an, ss1_an})
+      );
 
     // SD Controller
+
+    logic sd_valid;
+    logic sd_ready;
+    logic sd_read_trigger;
+    logic [7:0] sd_dout;
+    logic [31:0] sd_rd_addr;
+    logic [15:0] song1_pcm;
 
     sd_controller sd_con(
         .clk(clk_100mhz),
@@ -93,102 +84,12 @@ module top_level(
         .cs(sd_cs),
 
         .address(sd_rd_addr),
-        .write_trigger(write_trigger),
-        .data_out(sd_byte_out),
-        .data_valid(sd_data_valid),
-        .byte_counter(sd_byte_counter),
-        .ready(sd_ready),
-        // TODO: delete debug signals when polishing up
-        .in_powerup(in_powerup),
-        .in_cmd0(in_cmd0),
-        .in_cmd8(in_cmd8),
-        .in_cmd55(in_cmd55),
-        .in_acmd41(in_acmd41),
-        .in_ready(in_ready),
-        .in_reading(in_reading),
-        .in_receiving(in_receiving),
-        .cmd8_response(cmd8_response),
-        .read_latency(read_latency)
+        .start_read(sd_read_trigger),
+        .dout(sd_dout),
+        .valid(sd_valid),
+        .ready(sd_ready)
     );
 
-    logic [6:0] ss_c;
-    assign ss0_c = ss_c;
-    assign ss1_c = ss_c;
-
-    seven_segment_controller mssc(
-      .clk(clk_100mhz),
-      .rst(sys_rst),
-      .val({16'h0000, sd_signal1}),
-      .cat(ss_c),
-      .an({ss0_an, ss1_an})
-      );
-
-    logic [31:0] sd_rd_addr;
-    logic block_parity;
-    always_ff @(posedge clk_100mhz) begin
-        if (sys_rst) begin
-            sd_rd_addr <= 0;
-            write_trigger <= 0;
-            block_parity <= 0;
-        end else begin
-            write_trigger <= 0;
-            if (write_trigger)
-                sd_rd_addr <= sd_rd_addr + 1;
-            if (!write_trigger && sd_ready && (sd_rd_addr < 2 || audio_process_ready && rd_ptr == 255)) begin
-                write_trigger <= 1;
-                block_parity <= ~block_parity;
-            end
-        end
-    end
-
-    // PCM FIFO
-    // Reads have a two cycle delay, writes have one cycle
-
-    logic [15:0] sd_signal1, sd_signal2;
-    always_comb begin
-        if (sw[15])
-            pcm_signal = $signed(square_wave) >>> 4;
-        else begin
-            if (buffer_loaded && sd_rd_addr >= 2) begin
-                pcm_signal = block_parity ? sd_signal2 : sd_signal1;
-            end else
-                pcm_signal = 0;
-        end
-    end
-
-    // Store the last byte so that we can assemble two of them to form a complete sample
-    logic [7:0] old_byte;
-    logic second_byte;
-    logic [7:0] wr_ptr;
-    logic buffer_loaded;
-    always_ff @(posedge clk_100mhz) begin
-        if (sys_rst) begin
-            old_byte <= 0;
-            second_byte <= 0;
-            wr_ptr <= 0;
-            buffer_loaded <= 0;
-        end else if (sd_data_valid) begin
-            second_byte <= ~second_byte;
-            if (!second_byte)
-                old_byte <= sd_byte_out;
-            else begin
-                wr_ptr <= wr_ptr + 1;
-                if (wr_ptr == 255)
-                    buffer_loaded <= 1;
-            end
-        end
-    end
-
-    logic [7:0] rd_ptr;
-    logic i2s_ready;
-    always_ff @(posedge clk_100mhz) begin
-        if (sys_rst) begin 
-            rd_ptr <= 0;
-        end else if (audio_process_ready && buffer_loaded && sd_rd_addr >= 2) begin
-            rd_ptr <= rd_ptr + 1;
-        end
-    end
-    
     logic [4:0] speed;
 
     assign speed = sw[8:4];
@@ -314,22 +215,23 @@ module top_level(
     pcm_buffer pcm_buf1(
         .clk(clk_100mhz),
         .rst(sys_rst),
-        .write(sd_data_valid & second_byte & block_parity),
-        .w_addr(wr_ptr),
-        .sample_in({sd_byte_out, old_byte}), // little endian
-        .r_addr(rd_ptr),
-        .sample_out(sd_signal1)
+
+        .song_start_addr(32'd0),
+        .song_end_addr(32'd33524),
+        .audio_processing_ready(i2s_ready),
+        .sd_ready(sd_ready),
+        .sd_valid(sd_valid),
+        .sd_dout(sd_dout),
+        .sd_rd_addr(sd_rd_addr),
+        .start_read(sd_read_trigger),
+
+        .pcm_out(song1_pcm)
     );
 
-    pcm_buffer pcm_buf2(
-        .clk(clk_100mhz),
-        .rst(sys_rst),
-        .write(sd_data_valid & second_byte & !block_parity),
-        .w_addr(wr_ptr),
-        .sample_in({sd_byte_out, old_byte}), // little endian
-        .r_addr(rd_ptr),
-        .sample_out(sd_signal2)
-    );
+    // switch between square_wave and song1
+    logic [15:0] pcm_signal;
+    logic [15:0] square_wave;
+    assign pcm_signal = sw[15] ? $signed(square_wave) >>> 4 : song1_pcm;
 
     // I2S Controller
 
@@ -339,6 +241,7 @@ module top_level(
         .pcm_out(square_wave)
     );
 
+    logic i2s_ready;
     i2s_controller i2s_con(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -348,49 +251,6 @@ module top_level(
         .ws(i2s_ws),
         .sd(i2s_sd)
     );
-
-    // BASED ON THE Pointer logic of SD (size of addresses, increment tracj1offSet accordingly)
-    // logic signed [31:0] track1offSet;
-    // logic [31:0] track1Pointer;
-    // logic [31:0] speed;
-
-    // rotary_velocity_decoder #(
-    //     .NUM_CYCLES(20) // TODO determine th enubmer of cyclces to calculate speed appropriately
-    // ) track1Rotary(
-    //     .clk(clk),
-    //     .rst(rst),
-    //     .a(turn_A),
-    //     .b(turn_B),
-    //     .counter(track1offSet)
-    //     .velocity(speed)
-    // )
-
-    // // logic [31:0] final_address
-    // // assign final_address_Track1 = track1offSet + track1Pointer // TODO shift track1offset
-
-    // logic ready;
-    
-    //Only increment the main pointer when a ready signal is passed back from SD
-    // always_ff begin
-    //     if (rst) begin
-    //         track1Pointer <= 0 // TODO based on where the track lies in ememory
-    //     end else begin
-    //         if (ready) begin
-    //             track1Pointer <= track1Pointer + 1 //TODO plus however big the address is
-    //         end
-    //     end
-    // end
-
-    //sd SD_DATA(
-        //TODO fill in later
-        //.ready(ready)
-        //.pointer1(final_address_Track1)
-        //...
-        //...
-    //)
-
-
-    // compute a
 
 endmodule // top_level
 

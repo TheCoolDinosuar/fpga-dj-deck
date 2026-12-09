@@ -12,22 +12,11 @@ module sd_controller(
 
     // I/O for read commands
     input wire [31:0] address,
-    input wire write_trigger,
-    output logic [7:0] data_out, // outputs one byte at a time
-    output logic data_valid,
-    output logic [9:0] byte_counter, // which byte of the block we're on
-    output logic ready, // ready means ready to take a new request, write_trigger is ignored if not ready
+    input wire start_read,
+    output logic [7:0] dout, // outputs one byte at a time
+    output logic valid,
+    output logic ready, // ready means ready to take a new request, start_read is ignored if not ready
 
-    // debug signals
-    output logic in_powerup,
-    output logic in_cmd0,
-    output logic in_cmd8,
-    output logic in_cmd55,
-    output logic in_acmd41,
-    output logic in_ready,
-    output logic in_reading,
-    output logic in_receiving,
-    output logic [39:0] cmd8_response,
     output logic [31:0] read_latency
 );
 
@@ -46,16 +35,6 @@ module sd_controller(
     logic [7:0] dclk_counter;
 
     enum {POWERUP, CMD0, CMD8, CMD55, ACMD41, READY, READING, RECEIVING} state;
-    assign in_powerup = state == POWERUP;
-    assign in_cmd0 = state == CMD0;
-    assign in_cmd8 = state == CMD8;
-    assign in_cmd55 = state == CMD55;
-    assign in_acmd41 = state == ACMD41;
-    assign in_ready = state == READY;
-    assign in_reading = state == READING;
-    assign in_receiving = state == RECEIVING;
-
-    assign byte_counter = block_counter;
 
     logic dclk_en;
     logic cs_in;
@@ -97,12 +76,12 @@ module sd_controller(
             last_five_bytes_received <= 0;
             block_counter <= 0;
             ready <= 0;
-            data_out <= 0;
+            dout <= 0;
             read_latency <= 0;
-            data_valid <= 0;
+            valid <= 0;
         end else begin
             trigger <= 0;
-            data_valid <= 0;
+            valid <= 0;
             case (state)
             POWERUP: begin
                 cs_in <= 1;
@@ -132,7 +111,6 @@ module sd_controller(
             end
             CMD8: begin
                 dclk_en <= 1;
-                cmd8_response <= last_five_bytes_received;
                 if (byte_ready) begin
                     last_five_bytes_received <= (last_five_bytes_received << 8) + byte_received;
                 end
@@ -169,7 +147,7 @@ module sd_controller(
                 end
             end
             READY: begin
-                if (write_trigger && ready) begin
+                if (start_read && ready) begin
                     state <= READING;
                     trigger <= 1;
                     cs_in <= 0;
@@ -186,11 +164,11 @@ module sd_controller(
                     state <= RECEIVING;
             end
             RECEIVING: begin
-                data_valid <= 0;
+                valid <= 0;
                 if (byte_ready) begin
                     if (block_counter < 512) begin
-                        data_out <= byte_received;
-                        data_valid <= 1;
+                        dout <= byte_received;
+                        valid <= 1;
                     end
                     if (block_counter == 513) begin
                         state <= READY;
