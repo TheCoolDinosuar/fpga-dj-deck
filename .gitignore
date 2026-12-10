@@ -3,3 +3,4 @@ sim_build/*
 _history/*
 __pycache__/
 *.bin
+song_mapping.txt
