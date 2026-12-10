@@ -27,7 +27,7 @@ module sd_arbiter(
     enum {WAITING, SENDING} sd_state;
     logic currentlyServing;
 
-    always_ff @(posedge clk ) begin
+    always_ff @(posedge clk) begin
         if (rst) begin
             sd_state <= WAITING;
             currentlyServing <= 0;

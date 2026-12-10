@@ -20,7 +20,7 @@ diskutil list
 and determine which `/dev/` your SD card is. For example, let's say our SD card
 is `/dev/disk6`. Then, run 
 ```sh
-python sw/load_song.py <song_file> <disk> <address>
+python ctrl/load_song.py <song_file> <disk> <address>
 ```
 which will unmount `disk`, write `song_file` to the SD at `address` (default
 `0`), and then eject the disk. In our example, we would run `python
@@ -28,10 +28,10 @@ sw/load_song.py song.pcm /dev/disk6 0` to write `song.pcm` to address `0`.
 
 Alternatively, you can batch load songs using
 ```sh
-python sw/load_batch.py <song_folder> <disk> <address>
+python ctrl/load_batch.py <song_folder> <disk>
 ```
-which will load all `.pcm` files in `song_folder` onto `disk` in a contiguous block,
-starting at `address`. The starting addresses of each individual song are stored
+which will load all `.pcm` files in `song_folder` onto `disk` in a contiguous block
+starting at address `1`. The starting addresses of each individual song are stored
 in a table at address `0`, and are returned so that the FPGA knows where all the
 songs on the SD and can load them.
 
