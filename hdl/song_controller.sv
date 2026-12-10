@@ -6,6 +6,7 @@ module song_controller (
 
     input wire [31:0] song_start_addr, // starting address of the current song
     input wire [31:0] song_end_addr, // ending address (exclusive)
+    input wire [31:0] cue_point_addr_arr [0:3],
     input wire audio_processing_ready, // ready signal of a downstream module
     output logic sd_request, // request to read another block, stays high until sd_grant is asserted
     input wire sd_grant,
@@ -13,7 +14,14 @@ module song_controller (
     input wire [7:0] sd_dout,
     output logic [31:0] sd_rd_addr, // address to read from the SD card
 
-    input wire signed [15:0] scratch_offset,
+    input wire signed [31:0] scratch_offset,
+    input wire paused,
+    input wire cue_trigger,
+    input wire [1:0] cue_number,
+    input wire loop,
+    input wire start_splice_trigger,
+    input wire end_splice_trigger,
+    input wire clear_splice_trigger,
 
     output logic [15:0] pcm_out
 );
@@ -21,7 +29,12 @@ module song_controller (
     logic [39:0] combined_addr; // [7:0] is rd_ptr for the 256 bytes // [39:8]
 
     logic [41:0] afterOffset_addr;
-    assign afterOffset_addr = $signed({2'b00, combined_addr}) + scratch_offset;
+    always_ff @(posedge clk) begin
+        if (rst)
+            afterOffset_addr <= 0;
+        else
+            afterOffset_addr <= $signed({2'b00, combined_addr}) + scratch_offset;
+    end
 
     logic [31:0] addr_offset;
     assign addr_offset = afterOffset_addr[39:8];
@@ -41,6 +54,21 @@ module song_controller (
 
     logic [1:0] write_buffer;
     logic [31:0] address_to_load;
+
+    logic [31:0] song_blocks;
+    logic [31:0] last_block_index;
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            song_blocks <= 0;
+            last_block_index <= 0;
+        end else begin
+            song_blocks <= song_end_addr - song_start_addr;
+            if (song_blocks > 0)
+                last_block_index <= song_blocks - 1;
+            else
+                last_block_index <= 0;
+        end
+    end
 
     assign current_block = addr_offset[1:0];
 
@@ -64,15 +92,15 @@ module song_controller (
             end
 
             if (!loading & !sd_request) begin
-                if (!current_loaded) begin
+                if (!current_loaded && addr_offset < song_blocks) begin
                     write_buffer <= current_block;
                     sd_request <= 1;
                     address_to_load <= addr_offset;
-                end else if (!next_loaded) begin
+                end else if (!next_loaded && addr_offset < last_block_index) begin
                     write_buffer <= next_block;
                     sd_request <= 1;
                     address_to_load <= addr_offset+1;
-                end else if (!prev_loaded && addr_offset > 0) begin
+                end else if (!prev_loaded && addr_offset > 0 && addr_offset <= song_blocks) begin
                     write_buffer <= prev_block;
                     sd_request <= 1;
                     address_to_load <= addr_offset-1;
@@ -125,18 +153,85 @@ module song_controller (
 
     // read from bram when we need the next sample
     logic [7:0] rd_ptr;
+    logic splice_done;
+    logic splice_end_reached;
+    logic cue_settling;
+    assign splice_end_reached = splice_valid && afterOffset_addr[41:40] == 0 && 
+                                afterOffset_addr[39:0] >= end_splice_addr;
     always_ff @(posedge clk) begin
-        if (rst) begin 
+        if (rst)
+            cue_settling <= 0;
+        else
+            cue_settling <= cue_trigger;
+    end
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
             combined_addr <= 0;
-        end else if (audio_processing_ready && current_loaded) begin
-            combined_addr <= combined_addr + 1;
+            splice_done <= 0;
+        end else if (cue_trigger) begin
+            if (splice_valid && !clear_splice_trigger && !start_splice_trigger)
+                combined_addr <= start_splice_addr;
+            else if (cue_point_addr_arr[cue_number] >= song_start_addr &&
+                     cue_point_addr_arr[cue_number] < song_end_addr)
+                combined_addr <= cue_addr;
+            else
+                combined_addr <= 0;
+            splice_done <= 0;
+        end else if (audio_processing_ready && current_loaded && !paused && !splice_done && !cue_settling) begin
+            if (splice_end_reached && !clear_splice_trigger &&
+                !start_splice_trigger && !end_splice_trigger) begin
+                if (loop) begin
+                    if (loop_restart_addr[41:40] != 0)
+                        combined_addr <= 0;
+                    else
+                        combined_addr <= loop_restart_addr[39:0];
+                end else
+                    splice_done <= 1;
+            end else
+                combined_addr <= combined_addr + 1;
+        end
+    end
+
+    // Splicing logic
+    logic [39:0] cue_addr;
+    logic [39:0] start_splice_addr;
+    logic [39:0] end_splice_addr;
+    logic signed [41:0] loop_restart_addr;
+    logic start_splice_valid;
+    logic end_splice_valid;
+    logic splice_valid;
+    logic valid_position;
+    assign valid_position = afterOffset_addr[41:40] == 0;
+
+    assign cue_addr = {cue_point_addr_arr[cue_number] - song_start_addr, 8'b0};
+    assign loop_restart_addr = $signed({2'b00, start_splice_addr}) - scratch_offset;
+    assign splice_valid = start_splice_valid && end_splice_valid;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            start_splice_addr <= 0;
+            end_splice_addr <= 0;
+            start_splice_valid <= 0;
+            end_splice_valid <= 0;
+        end else if (clear_splice_trigger) begin
+            start_splice_valid <= 0;
+            end_splice_valid <= 0;
+        end else if (start_splice_trigger && valid_position) begin
+            start_splice_addr <= afterOffset_addr[39:0];
+            start_splice_valid <= 1;
+            end_splice_valid <= 0;
+        end else if (end_splice_trigger && start_splice_valid &&
+                     valid_position && afterOffset_addr[39:0] > start_splice_addr) begin
+            end_splice_addr <= afterOffset_addr[39:0];
+            end_splice_valid <= 1;
         end
     end
 
     // We use two buffers here to enable seamless playback between memory blocks
     // of the SD card.
     // The SD controller will alternate between writing between pcm_buf1 and
-    // pcm_buf2, and we mux between them for pcm_out.
+    // pcm_buf2, and the I2S controller will alternate between them as well.
 
     pcm_buffer pcm_buf1(
         .clk(clk),
@@ -180,7 +275,7 @@ module song_controller (
 
     always_comb begin
         sd_rd_addr = song_start_addr + address_to_load;
-        if (current_loaded)
+        if (current_loaded && !paused && addr_offset < song_blocks && !splice_done)
             case (current_block)
                 2'b00: pcm_out = sd_signal1;
                 2'b01: pcm_out = sd_signal2;

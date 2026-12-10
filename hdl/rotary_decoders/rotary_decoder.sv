@@ -1,7 +1,8 @@
 `default_nettype none
 module rotary_decoder #(
     parameter MAX_VAL = 1024,
-    parameter MIN_VAL = 0
+    parameter MIN_VAL = 0,
+    parameter RESET_VALUE = 0
 )(
   input wire clk,
   input wire rst,
@@ -36,7 +37,7 @@ module rotary_decoder #(
 
     always_ff @(posedge clk ) begin
         if (rst) begin
-            counter <= 0;
+            counter <= RESET_VALUE;
             syncA <= a;
             syncB<= b;
             sync2A <= a;

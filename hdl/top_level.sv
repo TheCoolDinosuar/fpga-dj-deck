@@ -43,7 +43,7 @@ module top_level(
     output logic [6:0] ss1_c //cathode controls for the segments of upper four digits
     );
 
-    // Debugging peripherals
+    // Peripherals for controlling the DJ deck
 
     //have btnd control system reset
     logic sys_rst;
@@ -53,6 +53,26 @@ module top_level(
     assign rgb1 = 0;
     assign led[0] = !sd_cd_in; // sd_cd_in is active low
     assign led[14:9] = sd_rd_addr[5:0];
+    assign led[8] = table_valid;
+    assign led[15] = addr_arr_ready;
+
+    logic [2:0] track1_id;
+    logic [2:0] track2_id;
+    assign track1_id = sw[3:1];
+    assign track2_id = sw[6:4];
+
+    logic [2:0] old_track1_id;
+    logic [2:0] old_track2_id;
+    logic track1_changed;
+    logic track2_changed;
+
+    assign track1_changed = track1_id != old_track1_id;
+    assign track2_changed = track2_id != old_track2_id;
+
+    always_ff @(posedge clk_100mhz) begin
+        old_track1_id <= track1_id;
+        old_track2_id <= track2_id;
+    end
 
     logic [6:0] ss_c;
     assign ss0_c = ss_c;
@@ -66,6 +86,109 @@ module top_level(
       .an({ss0_an, ss1_an})
       );
 
+    // Use btn[1] as a toggle for echo
+    logic echo_clean;
+    logic echo_old_clean;
+    logic echo_pulse;
+    logic echo1;
+    logic echo2;
+
+    debouncer echo_debouncer (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .dirty(btn[1]),
+        .clean(echo_clean)
+    );
+
+    assign echo_pulse = echo_clean && !echo_old_clean;
+
+    always_ff @(posedge clk_100mhz) begin
+        if (sys_rst) begin
+            echo_old_clean <= 0;
+            echo1 <= 0;
+            echo2 <= 0;
+        end else begin
+            echo_old_clean <= echo_clean;
+            if (echo_pulse) begin
+                if (sw[0])
+                    echo1 <= ~echo1;
+                else
+                    echo2 <= ~echo2;
+            end
+        end
+    end 
+
+    // Cue point controls
+    logic cue_trigger_clean;
+    logic old_cue_trigger_clean;
+    logic cue_trigger_rising_edge;
+    debouncer cue_trigger_debouncer (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .dirty(btn[2]),
+        .clean(cue_trigger_clean)
+    );
+    
+    assign cue_trigger_rising_edge = cue_trigger_clean && !old_cue_trigger_clean;
+
+    logic clear_splice_clean;
+    logic old_clear_splice_clean;
+    logic clear_splice_trigger;
+    debouncer clear_splice_debouncer (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .dirty(btn[3]),
+        .clean(clear_splice_clean)
+    );
+
+    assign clear_splice_trigger = clear_splice_clean && !old_clear_splice_clean;
+
+    logic start_splice_clean;
+    logic old_start_splice_clean;
+    logic start_splice_trigger;
+    debouncer start_splice_debouncer (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .dirty(sw[11]),
+        .clean(start_splice_clean)
+    );
+
+    assign start_splice_trigger = start_splice_clean && !old_start_splice_clean;
+
+    logic end_splice_clean;
+    logic old_end_splice_clean;
+    logic end_splice_trigger;
+    debouncer end_splice_debouncer (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .dirty(sw[12]),
+        .clean(end_splice_clean)
+    );
+
+    assign end_splice_trigger = end_splice_clean && !old_end_splice_clean;
+
+    logic song1_cue_trigger;
+    logic song2_cue_trigger;
+    assign song1_cue_trigger = cue_trigger_rising_edge && sw[0];
+    assign song2_cue_trigger = cue_trigger_rising_edge && !sw[0];
+
+    always_ff @(posedge clk_100mhz) begin
+        if (sys_rst) begin
+            old_cue_trigger_clean <= 0;
+            old_clear_splice_clean <= 0;
+            old_start_splice_clean <= 0;
+            old_end_splice_clean <= 0;
+        end else begin
+            old_cue_trigger_clean <= cue_trigger_clean;
+            old_clear_splice_clean <= clear_splice_clean;
+            old_start_splice_clean <= start_splice_clean;
+            old_end_splice_clean <= end_splice_clean;
+        end
+    end
+
+    logic [1:0] cue_number;
+    assign cue_number = sw[10:9];
+
     // SD Controller
 
     logic [7:0] sd_dout;
@@ -73,6 +196,21 @@ module top_level(
     logic sd_ready;
     logic sd_read_trigger;
     logic [31:0] sd_rd_addr;
+    logic arbiter_trigger;
+    logic [31:0] arbiter_addr;
+    logic playback_rst;
+
+    assign playback_rst = sys_rst || !addr_arr_ready;
+
+    always_comb begin
+        if (addr_arr_ready) begin
+            sd_read_trigger = arbiter_trigger;
+            sd_rd_addr = arbiter_addr;
+        end else begin
+            sd_read_trigger = table_start_read;
+            sd_rd_addr = 32'd0;
+        end
+    end
 
     sd_controller sd_con(
         .clk(clk_100mhz),
@@ -89,6 +227,99 @@ module top_level(
         .valid(sd_valid),
         .ready(sd_ready)
     );
+
+    // Filesystem parsing
+
+    // We use BRAM to store block 0, the raw bytes of the address table
+    logic [8:0] table_rd_addr;
+    logic [7:0] table_byte;
+    logic table_valid;
+    logic addr_arr_ready;
+    logic [31:0] cue_point_addr_arr [0:7][0:3];
+    logic [31:0] start_addr_arr [0:7];
+    logic [31:0] end_addr_arr [0:7];
+
+    logic [8:0] table_wr_addr;
+    logic [7:0] table_wr_data;
+    logic table_we;
+    logic [8:0] table_bram_addr;
+    logic table_start_read;
+
+    enum {WAIT_SD_READY, LOAD_TABLE, READ_TABLE, PLAY_SONGS} table_state;
+
+    assign table_wr_data = sd_dout;
+    assign table_we = (table_state == LOAD_TABLE) && sd_valid;
+
+    always_comb begin
+        if (table_valid)
+            table_bram_addr = table_rd_addr;
+        else
+            table_bram_addr = table_wr_addr;
+    end
+
+    always_ff @(posedge clk_100mhz) begin
+        if (sys_rst) begin
+            table_state <= WAIT_SD_READY;
+            table_wr_addr <= 0;
+            table_start_read <= 0;
+            table_valid <= 0;
+        end else begin
+            table_start_read <= 0;
+            case (table_state)
+                WAIT_SD_READY: begin
+                    if (sd_ready) begin
+                        table_start_read <= 1;
+                        table_state <= LOAD_TABLE;
+                    end
+                end
+                LOAD_TABLE: begin
+                    if (sd_valid) begin
+                        if (table_wr_addr == 511) begin
+                            table_valid <= 1;
+                            table_state <= READ_TABLE;
+                        end
+                        table_wr_addr <= table_wr_addr + 1;
+                    end
+                end
+                READ_TABLE: begin
+                    if (addr_arr_ready)
+                        table_state <= PLAY_SONGS;
+                end
+                PLAY_SONGS: begin
+                end
+            endcase
+        end
+    end
+
+    xilinx_single_port_ram_read_first #(
+        .RAM_WIDTH(8), // 8 bits/byte
+        .RAM_DEPTH(512), // 512 bytes/block
+        .RAM_PERFORMANCE("HIGH_PERFORMANCE"),
+        .INIT_FILE("")          // Specify name/location of RAM initialization file if using one (leave blank if not)
+    ) sd_addr_table (
+        .addra(table_bram_addr),     // Address bus, width determined from RAM_DEPTH
+        .dina(table_wr_data),       // RAM input data, width determined from RAM_WIDTH
+        .clka(clk_100mhz),       // Clock
+        .wea(table_we),         // Write enable
+        .ena(1'b1),         // RAM Enable, for additional power savings, disable port when not in use
+        .rsta(sys_rst),       // Output reset (does not affect memory contents)
+        .regcea(1'b1),   // Output register enable
+        .douta(table_byte)      // RAM output data, width determined from RAM_WIDTH
+    );
+
+    sd_address_table_reader table_reader (
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .table_valid(table_valid),
+
+        .table_rd_addr(table_rd_addr),
+        .table_byte(table_byte),
+
+        .cue_point_addr_arr(cue_point_addr_arr),
+        .start_addr_arr(start_addr_arr),
+        .end_addr_arr(end_addr_arr),
+        .addr_arr_ready(addr_arr_ready)
+    );
     /////////////////// Assign Audio Controls /////////////////////
 
     logic [4:0] speed1;
@@ -99,8 +330,22 @@ module top_level(
     logic [7:0] track1Weight;
     logic [7:0] track2Weight;
 
-    logic signed [15:0] track1Offset;
-    logic signed [15:0] track2Offset;
+    logic signed [31:0] track1Offset;
+    logic signed [31:0] track2Offset;
+    logic signed [31:0] scratch_offset1;
+    logic signed [31:0] scratch_offset2;
+
+    always_ff @(posedge clk_100mhz) begin
+        if (sys_rst || song1_cue_trigger || track1_changed)
+            scratch_offset1 <= 0;
+        else
+            scratch_offset1 <= track1Offset <<< 9;
+
+        if (sys_rst || song2_cue_trigger || track2_changed)
+            scratch_offset2 <= 0;
+        else
+            scratch_offset2 <= track2Offset <<< 9;
+    end
 
     logic turn1A;
     logic turn1B;
@@ -109,7 +354,7 @@ module top_level(
     logic turn2B;
 
     always_ff @(posedge clk_100mhz) begin
-        if (sw[1]) begin
+        if (sw[0]) begin
             turn1A <= turn_A;
             turn1B <= turn_B;
         end else begin
@@ -123,7 +368,7 @@ module top_level(
         .MIN_VAL(-32767)
     ) scratch1Rotary(
         .clk(clk_100mhz),
-        .rst(sys_rst),
+        .rst(sys_rst || song1_cue_trigger || track1_changed),
         .a(turn1A),
         .b(turn1B),
         .counter(track1Offset)
@@ -134,14 +379,15 @@ module top_level(
         .MIN_VAL(-32767)
     ) scratch2Rotary(
         .clk(clk_100mhz),
-        .rst(sys_rst),
+        .rst(sys_rst || song2_cue_trigger || track2_changed),
         .a(turn2A),
         .b(turn2B),
         .counter(track2Offset)
     );
 
     rotary_decoder #(
-        .MAX_VAL(31) // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .MAX_VAL(31), // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .RESET_VALUE(8)
     ) speed1Rotary(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -151,7 +397,8 @@ module top_level(
     );
 
     rotary_decoder #(
-        .MAX_VAL(31) // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .MAX_VAL(31),
+        .RESET_VALUE(8) // TODO determine th enubmer of cyclces to calculate speed appropriately
     ) speed2Rotary(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -161,7 +408,8 @@ module top_level(
     );
 
     rotary_decoder #(
-        .MAX_VAL(255) // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .MAX_VAL(255), // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .RESET_VALUE(255)
     ) highRotary(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -171,7 +419,8 @@ module top_level(
     );
 
     rotary_decoder #(
-        .MAX_VAL(255) // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .MAX_VAL(255), // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .RESET_VALUE(255)
     ) midRotary(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -184,7 +433,8 @@ module top_level(
     assign lowBand = 8'b11_111_111;
 
     rotary_decoder #(
-        .MAX_VAL(255) // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .MAX_VAL(255), // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .RESET_VALUE(128)
     ) Vol1Rotary(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -194,7 +444,8 @@ module top_level(
     );
 
     rotary_decoder #(
-        .MAX_VAL(255) // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .MAX_VAL(255), // TODO determine th enubmer of cyclces to calculate speed appropriately
+        .RESET_VALUE(128)
     ) Vol2Rotary(
         .clk(clk_100mhz),
         .rst(sys_rst),
@@ -352,7 +603,7 @@ module top_level(
 
     twoTrack two_track_pipe (
         .clk(clk_100mhz),
-        .rst(sys_rst),
+        .rst(playback_rst),
 
         .data_valid_in1(1'b1),
         .pcm_data1(signed_pcm1),
@@ -376,8 +627,8 @@ module top_level(
         .midScale2(midBand),
         .highScale2(highBand),
         
-        .echo1(sw[10]),
-        .echo2(sw[10]),
+        .echo1(echo1),
+        .echo2(echo2),
 
         .track1Weight(track1Weight),
         .track2Weight(track2Weight),
@@ -409,14 +660,18 @@ module top_level(
     logic sd_grant2;
     logic [7:0] sd_dout2;
     logic sd_valid2;
+    logic song1_paused;
+    logic song2_paused;
+    assign song1_paused = sw[7];
+    assign song2_paused = sw[8];
 
     sd_arbiter arbiter(
         .clk(clk_100mhz),
-        .rst(sys_rst),
+        .rst(playback_rst),
         .song1_rd_addr(sd_rd_addr1),
         .song2_rd_addr(sd_rd_addr2),
-        .song_addr(sd_rd_addr),
-        .trigger(sd_read_trigger),
+        .song_addr(arbiter_addr),
+        .trigger(arbiter_trigger),
         .ready(sd_ready),
         .din(sd_dout),
         .valid(sd_valid),
@@ -432,34 +687,52 @@ module top_level(
 
     song_controller song1_controller(
         .clk(clk_100mhz),
-        .rst(sys_rst),
+        .rst(playback_rst || track1_changed),
 
-        .song_start_addr(32'd0),
-        .song_end_addr(32'd33524),
+        .song_start_addr(start_addr_arr[track1_id]),
+        .song_end_addr(end_addr_arr[track1_id]),
+        .cue_point_addr_arr(cue_point_addr_arr[track1_id]),
         .audio_processing_ready(audio_process_ready1),
-        .scratch_offset(track1Offset<<< 6),
+        .scratch_offset(scratch_offset1),
         .sd_request(sd_req1),
         .sd_grant(sd_grant1),
         .sd_valid(sd_valid1),
         .sd_dout(sd_dout1),
         .sd_rd_addr(sd_rd_addr1),
+        .paused(song1_paused),
+
+        .cue_trigger(song1_cue_trigger),
+        .cue_number(cue_number),
+        .loop(sw[13] && sw[0]),
+        .start_splice_trigger(start_splice_trigger && sw[0]),
+        .end_splice_trigger(end_splice_trigger && sw[0]),
+        .clear_splice_trigger(clear_splice_trigger && sw[0]),
 
         .pcm_out(song1_pcm)
     );
 
     song_controller song2_controller(
         .clk(clk_100mhz),
-        .rst(sys_rst),
+        .rst(playback_rst || track2_changed),
 
-        .song_start_addr(32'd33524),
-        .song_end_addr(32'd60901),
+        .song_start_addr(start_addr_arr[track2_id]),
+        .song_end_addr(end_addr_arr[track2_id]),
+        .cue_point_addr_arr(cue_point_addr_arr[track2_id]),
         .audio_processing_ready(audio_process_ready2),
-        .scratch_offset(track2Offset<<< 6),
+        .scratch_offset(scratch_offset2),
         .sd_request(sd_req2),
         .sd_grant(sd_grant2),
         .sd_valid(sd_valid2),
         .sd_dout(sd_dout2),
         .sd_rd_addr(sd_rd_addr2),
+        .paused(song2_paused),
+
+        .cue_trigger(song2_cue_trigger),
+        .cue_number(cue_number),
+        .loop(sw[13] && !sw[0]),
+        .start_splice_trigger(start_splice_trigger && !sw[0]),
+        .end_splice_trigger(end_splice_trigger && !sw[0]),
+        .clear_splice_trigger(clear_splice_trigger && !sw[0]),
 
         .pcm_out(song2_pcm)
     );
@@ -467,7 +740,12 @@ module top_level(
     // switch between square_wave and song1
     logic [15:0] pcm_signal;
     logic [15:0] square_wave;
-    assign pcm_signal = sw[15] ? $signed(square_wave) >>> 4 : ($signed(song1_pcm) >>> 1) + ($signed(song2_pcm) >>> 1);
+    always_comb begin
+        if (sw[15])
+            pcm_signal = $signed(square_wave) >>> 4;
+        else
+            pcm_signal = processedAudio;
+    end
 
     // I2S Controller
 
@@ -480,8 +758,8 @@ module top_level(
     logic i2s_ready;
     i2s_controller i2s_con(
         .clk(clk_100mhz),
-        .rst(sys_rst),
-        .sample(processedAudio),
+        .rst(playback_rst),
+        .sample(pcm_signal),
         .ready(i2s_ready),
         .bclk(i2s_bclk),
         .ws(i2s_ws),
