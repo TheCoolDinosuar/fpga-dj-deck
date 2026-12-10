@@ -32,7 +32,7 @@ if {[llength $sources_v] > 0 } {
 }
 
 # read in constraint files:
-read_xdc [ glob ./xdc/*.xdc ]
+read_xdc [ glob ./xdc/top_level_rotary.xdc ]
 
 # read in all (if any) hex memory files:
 set sources_mem [ glob -nocomplain ./data/*.mem ]
@@ -55,7 +55,7 @@ generate_target all [get_ips]
 synth_ip [get_ips]
 
 #Run Synthesis
-synth_design -top top_level -part $partNum -verbose
+synth_design -top top_level_rotary -part $partNum -verbose
 #write_checkpoint -force $outputDir/post_synth.dcp
 report_timing_summary -file $outputDir/post_synth_timing_summary.rpt
 report_utilization -file $outputDir/post_synth_util.rpt -hierarchical -hierarchical_depth 4 -hierarchical_min_primitive_count 0

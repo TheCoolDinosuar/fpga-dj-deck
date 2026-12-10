@@ -71,7 +71,7 @@ module twoTrack #(
     logic track2_stored_valid;
 
     logic signed [24:0] intermediate;
-    assign intermediate = (track1Weight * stored_pcm1 + track2Weight * stored_pcm2) >>> 8;
+    assign intermediate = ($signed({1'b0, track1Weight}) * stored_pcm1 + $signed({ 1'b0, track2Weight}) * stored_pcm2) >>> 8;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -107,7 +107,12 @@ module twoTrack #(
                     track2_stored_valid <= 0;
                 end
             end else if (state == MIXING) begin
-                pcm_out <= intermediate;
+                if (intermediate > 32767)
+                    pcm_out <= 16'sh7fff;
+                else if (intermediate < -32768)
+                    pcm_out <= 16'sh8000;
+                else
+                    pcm_out <= intermediate;
                 data_valid_out <= 1;
                 state <= SENDING;
             end else if (state == SENDING) begin

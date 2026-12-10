@@ -1,6 +1,7 @@
 `default_nettype none
 module rotary_decoder #(
-    parameter MAX_VAL = 1024
+    parameter MAX_VAL = 1024,
+    parameter MIN_VAL = 0
 )(
   input wire clk,
   input wire rst,
@@ -8,7 +9,7 @@ module rotary_decoder #(
   input wire a,
   input wire b,
 
-  output logic [31:0] counter
+  output logic signed [31:0] counter
 );
 
     logic prevA;
@@ -52,7 +53,7 @@ module rotary_decoder #(
             prevA <= sync2A;
             prevB <= sync2B;
             case ({sync2A, sync2B, prevA, prevB})
-                4'b1101, 4'b1011, 4'b0010, 4'b0100: counter <= (counter == 0) ? 0 : counter - 1;
+                4'b1101, 4'b1011, 4'b0010, 4'b0100: counter <= (counter == MIN_VAL) ? 0 : counter - 1;
                 4'b1110, 4'b0111, 4'b0001, 4'b1000: counter <= (counter == MAX_VAL) ? counter : counter + 1;
                 default: counter <= counter;
             endcase

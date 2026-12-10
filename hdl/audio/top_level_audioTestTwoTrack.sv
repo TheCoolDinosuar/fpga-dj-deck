@@ -168,7 +168,9 @@ module top_level_audioTestTwoTrack
 
     // only using port b for writes: we only use din
     logic [BRAM_WIDTH-1:0]     dinb;
-    logic [ADDR_WIDTH-1:0]     addrb;
+    logic [ADDR_WIDTH-1:0]     addrb1;
+    logic [ADDR_WIDTH-1:0]     addrb2;
+
 
     xilinx_true_dual_port_read_first_2_clock_ram
     #(  .RAM_WIDTH(BRAM_WIDTH),
@@ -184,10 +186,10 @@ module top_level_audioTestTwoTrack
         .regcea(1'b1),
         .douta(douta1),
         // PORT B:
-        .addrb(addrb),
+        .addrb(addrb1),
         .dinb(dinb),
         .clkb(clk_100mhz),
-        .web(receive_valid), // write always
+        .web(receive_valid & sw[3]), //  write always
         .enb(1'b1),
         .rstb(sys_rst),
         .regceb(1'b1),
@@ -208,10 +210,10 @@ module top_level_audioTestTwoTrack
         .regcea(1'b1),
         .douta(douta2),
         // PORT B:
-        .addrb(addrb),
+        .addrb(addrb2),
         .dinb(dinb),
         .clkb(clk_100mhz),
-        .web(receive_valid), // write always
+        .web(receive_valid & ~sw[3]), // write always
         .enb(1'b1),
         .rstb(sys_rst),
         .regceb(1'b1),
@@ -225,11 +227,21 @@ module top_level_audioTestTwoTrack
     evt_counter 
     #(
         .MAX_COUNT(BRAM_DEPTH)
-    ) portBCounter(
+    ) portB1Counter(
         .clk(clk_100mhz),
         .rst(sys_rst),
-        .evt(receive_valid),
-        .count(addrb)
+        .evt(receive_valid & sw[3]),
+        .count(addrb1)
+    );
+
+    evt_counter 
+    #(
+        .MAX_COUNT(BRAM_DEPTH)
+    ) portB2Counter(
+        .clk(clk_100mhz),
+        .rst(sys_rst),
+        .evt(receive_valid & ~sw[3]),
+        .count(addrb2)
     );
 
     evt_counter 

@@ -45,7 +45,7 @@ module top_level_rotary(
     logic signed [31:0] val;
     logic [31:0] velocity;
 
-    rotary_decoder #(
+    rotary_decoder_velocity #(
         .MAX_VAL(2267) // TODO determine th enubmer of cyclces to calculate speed appropriately
     ) track1Rotary(
         .clk(clk_100mhz),

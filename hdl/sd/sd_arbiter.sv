@@ -72,14 +72,14 @@ module sd_arbiter(
                     trigger <= 1;
                     if (currentlyServing) begin
                         sd_state <= SENDING;
-                        sd_grant2 <= 1;
-                        song_addr <= song2_rd_addr;
-                        currentlyServing <= 1;
-                    end else begin
-                        sd_state <= SENDING;
                         sd_grant1 <= 1;
                         song_addr <= song1_rd_addr;
                         currentlyServing <= 0;
+                    end else begin
+                        sd_state <= SENDING;
+                        sd_grant2 <= 1;
+                        song_addr <= song2_rd_addr;
+                        currentlyServing <= 1;
                     end
                 end
                 endcase

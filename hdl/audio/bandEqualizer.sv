@@ -106,18 +106,18 @@ module bandEqualizer (
     logic midReadBack;
     logic highReadBack;
 
-    logic signed [15:0] lowValidPCMOut;
-    logic signed[15:0] midValidPCMOut;
-    logic signed [15:0] highValidPCMOut;
+    logic signed [17:0] lowValidPCMOut;
+    logic signed[17:0] midValidPCMOut;
+    logic signed [17:0] highValidPCMOut;
 
     logic dataReady;
     logic [2:0] readCounters;
 
 
-    logic signed [23:0] lowProduct;
-    logic signed [23:0] midProduct;
-    logic signed [23:0] highProduct;
-    logic signed [25:0] total;
+    logic signed [25:0] lowProduct;
+    logic signed [25:0] midProduct;
+    logic signed [25:0] highProduct;
+    logic signed [27:0] total;
 
 
     always_comb begin
@@ -154,7 +154,12 @@ module bandEqualizer (
                 if (lowValidOut & highValidOut & midValidOut) begin
                     dataReady <= 1;
                     data_valid_out <= 1;
-                    pcm_out <= total >>> 8;
+                    if ((total >>> 8) > 32767)
+                        pcm_out <= 16'sh7fff;
+                    else if ((total >>> 8) < -32768)
+                        pcm_out <= 16'sh8000;
+                    else
+                        pcm_out <= total >>> 8;
                     state <= SENDING;
                 end
             end else if (state == SENDING) begin
@@ -171,7 +176,8 @@ module bandEqualizer (
     
     
     fir #(
-        .NUMBER_OF_SAMPLES(63)
+        .NUMBER_OF_SAMPLES(63),
+        .OUTPUT_WIDTH(18)
     ) lowPass (
         .clk(clk),
         .rst(rst),
@@ -185,7 +191,8 @@ module bandEqualizer (
     );
 
     fir #(
-        .NUMBER_OF_SAMPLES(63)
+        .NUMBER_OF_SAMPLES(63),
+        .OUTPUT_WIDTH(18)
     ) midPass (
         .clk(clk),
         .rst(rst),
@@ -199,7 +206,8 @@ module bandEqualizer (
     );
 
     fir #(
-        .NUMBER_OF_SAMPLES(63)
+        .NUMBER_OF_SAMPLES(63),
+        .OUTPUT_WIDTH(18)
     ) highPass (
         .clk(clk),
         .rst(rst),

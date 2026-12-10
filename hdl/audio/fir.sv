@@ -1,6 +1,7 @@
 `default_nettype none
 module fir #(
-    parameter NUMBER_OF_SAMPLES = 63
+    parameter NUMBER_OF_SAMPLES = 63,
+    parameter OUTPUT_WIDTH = 16
 ) (
   input wire clk,
   input wire rst,
@@ -11,10 +12,21 @@ module fir #(
 
   input wire signed [15:0] factors [NUMBER_OF_SAMPLES-1:0],
 
-  output logic signed [15:0] pcm_out,
+  output logic signed [OUTPUT_WIDTH-1:0] pcm_out,
   output logic data_valid_out,
   output logic data_read_backward
 );
+
+
+  localparam logic signed [OUTPUT_WIDTH-1:0] PCM_MAX = {
+      1'b0, {(OUTPUT_WIDTH-1){1'b1}}
+  };
+
+  localparam logic signed [OUTPUT_WIDTH-1:0] PCM_MIN = {
+      1'b1, {(OUTPUT_WIDTH-1){1'b0}}
+  };
+
+
   logic signed [15:0] storedPCMs [NUMBER_OF_SAMPLES-1:0];
   integer i;
 
@@ -59,12 +71,14 @@ module fir #(
       end else if (calcState == CALCULATING) begin
         if (calcCounts == NUMBER_OF_SAMPLES) begin
           calcValid <= 1;
-          if ((runningTotal >>> 15) > 32767)
-              pcm_out <= 16'sh7fff;
-          else if ((runningTotal >>> 15) < -32768)
-              pcm_out <= 16'sh8000;
+
+          if ((runningTotal >>> 15) > PCM_MAX)
+              pcm_out <= PCM_MAX;
+          else if ((runningTotal >>> 15) < PCM_MIN)
+              pcm_out <= PCM_MIN;
           else
               pcm_out <= runningTotal >>> 15;
+
           calcState <= WAITINGCALC;
         end else begin
           runningTotal <= runningTotal + temp_pcms[0] * temp_factors[0];
